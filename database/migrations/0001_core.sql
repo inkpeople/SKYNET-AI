@@ -106,6 +106,19 @@ as $$
   );
 $$;
 
+create or replace function public.is_tenant_creator(target_tenant uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $
+  select exists (
+    select 1 from public.tenants t
+    where t.id = target_tenant and t.created_by = auth.uid()
+  );
+$;
+
 create or replace function public.is_tenant_admin(target_tenant uuid)
 returns boolean
 language sql
@@ -124,8 +137,10 @@ as $
 $;
 
 revoke all on function public.is_active_tenant_member(uuid) from public;
+revoke all on function public.is_tenant_creator(uuid) from public;
 revoke all on function public.is_tenant_admin(uuid) from public;
 grant execute on function public.is_active_tenant_member(uuid) to authenticated;
+grant execute on function public.is_tenant_creator(uuid) to authenticated;
 grant execute on function public.is_tenant_admin(uuid) to authenticated;
 
 alter table public.user_profiles enable row level security;
@@ -156,8 +171,7 @@ create policy "tenant creator bootstraps owner membership" on public.tenant_memb
   for insert to authenticated with check (
     user_id = auth.uid()
     and role = 'owner'
-    and exists (select 1 from public.tenants t
-      where t.id = tenant_id and t.created_by = auth.uid())
+    and public.is_tenant_creator(tenant_id)
   );
 create policy "owners manage memberships" on public.tenant_memberships
   for all to authenticated using (public.is_tenant_admin(tenant_id))
