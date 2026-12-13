@@ -9,13 +9,15 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel, Field
 
 SUPABASE_URL = os.getenv("SUPABASE_URL", "").rstrip("/")
-SUPABASE_ANON_KEY = os.getenv("SUPABASE_ANON_KEY", "")
+# Supabase's modern publishable key is public/low-privilege. User access is
+# still authorized by the separate Supabase Auth JWT forwarded per request.
+SUPABASE_PUBLISHABLE_KEY = os.getenv("SUPABASE_PUBLISHABLE_KEY", "")
 SUPABASE_TIMEOUT = float(os.getenv("SUPABASE_TIMEOUT_SECONDS", "12"))
 REGISTRY_PATH = Path(__file__).resolve().parents[3] / "packages" / "agents" / "registry.json"
 
 app = FastAPI(
     title="SKYNET AI API",
-    version="0.2.0",
+    version="0.3.0",
     description="Shared API for the SKYNET AI web app and Telegram Mini App.",
 )
 
@@ -45,7 +47,7 @@ class TaskCreate(BaseModel):
 
 
 def require_supabase_config() -> None:
-    if not SUPABASE_URL or not SUPABASE_ANON_KEY:
+    if not SUPABASE_URL or not SUPABASE_PUBLISHABLE_KEY:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             detail="Authentication service is not configured.",
@@ -61,7 +63,7 @@ async def current_user(authorization: str | None = Header(default=None)) -> dict
     if not token:
         raise HTTPException(status_code=401, detail="Bearer access token is required.")
 
-    headers = {"apikey": SUPABASE_ANON_KEY, "Authorization": f"Bearer {token}"}
+    headers = {"apikey": SUPABASE_PUBLISHABLE_KEY, "Authorization": f"Bearer {token}"}
     try:
         async with httpx.AsyncClient(timeout=SUPABASE_TIMEOUT) as client:
             response = await client.get(f"{SUPABASE_URL}/auth/v1/user", headers=headers)
@@ -85,8 +87,10 @@ async def supabase_request(
     params: dict[str, str] | None = None,
     prefer: str | None = None,
 ) -> Any:
+    # Forward the user's JWT so Postgres evaluates the authenticated role and RLS.
+    # Do not use a secret key here: it would bypass RLS.
     headers = {
-        "apikey": SUPABASE_ANON_KEY,
+        "apikey": SUPABASE_PUBLISHABLE_KEY,
         "Authorization": f"Bearer {token}",
         "Content-Type": "application/json",
     }
@@ -138,7 +142,10 @@ def validate_agent_target(department_id: str, agent_id: str | None) -> None:
 def bearer_token(authorization: str | None) -> str:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Bearer access token is required.")
-    return authorization.split(" ", 1)[1].strip()
+    token = authorization.split(" ", 1)[1].strip()
+    if not token:
+        raise HTTPException(status_code=401, detail="Bearer access token is required.")
+    return token
 
 
 @app.get("/health", tags=["system"])
