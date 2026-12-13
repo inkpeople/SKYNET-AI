@@ -112,12 +112,12 @@ language sql
 stable
 security definer
 set search_path = public
-as $
+as $$
   select exists (
     select 1 from public.tenants t
     where t.id = target_tenant and t.created_by = auth.uid()
   );
-$;
+$$;
 
 create or replace function public.is_tenant_admin(target_tenant uuid)
 returns boolean
@@ -125,7 +125,7 @@ language sql
 stable
 security definer
 set search_path = public
-as $
+as $$
   select exists (
     select 1
     from public.tenant_memberships m
@@ -134,7 +134,7 @@ as $
       and m.role in ('owner', 'admin')
       and m.status = 'active'
   );
-$;
+$$;
 
 revoke all on function public.is_active_tenant_member(uuid) from public;
 revoke all on function public.is_tenant_creator(uuid) from public;
