@@ -1,0 +1,25 @@
+name: SKYNET AI checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  api-static-checks:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Compile API source
+        run: python -m compileall -q apps/api/app
+      - name: Validate agent registry JSON
+        run: python -m json.tool packages/agents/registry.json > /dev/null
