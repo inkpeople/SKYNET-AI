@@ -1,0 +1,172 @@
+-- SKYNET AI core schema (Supabase PostgreSQL)
+-- Apply only to a dedicated SKYNET AI database after reviewing the target project.
+-- Authentication identities are managed by Supabase Auth; this migration stores app tenancy.
+
+create extension if not exists pgcrypto;
+
+create type public.tenant_member_role as enum ('owner', 'admin', 'operator', 'viewer');
+create type public.record_status as enum ('active', 'suspended', 'archived');
+create type public.agent_task_status as enum ('queued', 'running', 'waiting_approval', 'succeeded', 'failed', 'cancelled');
+create type public.approval_status as enum ('pending', 'approved', 'rejected', 'expired');
+
+create table public.user_profiles (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  display_name text,
+  locale text not null default 'ru',
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.tenants (
+  id uuid primary key default gen_random_uuid(),
+  name text not null check (length(trim(name)) between 1 and 120),
+  status public.record_status not null default 'active',
+  created_by uuid not null references auth.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+
+create table public.tenant_memberships (
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  user_id uuid not null references auth.users(id) on delete cascade,
+  role public.tenant_member_role not null default 'viewer',
+  status public.record_status not null default 'active',
+  invited_by uuid references auth.users(id),
+  created_at timestamptz not null default now(),
+  primary key (tenant_id, user_id)
+);
+
+create index tenant_memberships_user_idx on public.tenant_memberships(user_id);
+
+create table public.agent_tasks (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  requested_by uuid not null references auth.users(id),
+  department_id text not null,
+  agent_id text,
+  input jsonb not null default '{}'::jsonb,
+  result jsonb,
+  status public.agent_task_status not null default 'queued',
+  idempotency_key text,
+  error_code text,
+  created_at timestamptz not null default now(),
+  started_at timestamptz,
+  completed_at timestamptz,
+  unique (tenant_id, idempotency_key)
+);
+
+create index agent_tasks_tenant_created_idx on public.agent_tasks(tenant_id, created_at desc);
+create index agent_tasks_status_idx on public.agent_tasks(status, created_at);
+
+create table public.action_approvals (
+  id uuid primary key default gen_random_uuid(),
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  task_id uuid references public.agent_tasks(id) on delete set null,
+  requested_by uuid not null references auth.users(id),
+  action_type text not null,
+  action_payload jsonb not null,
+  status public.approval_status not null default 'pending',
+  decided_by uuid references auth.users(id),
+  decision_note text,
+  expires_at timestamptz,
+  created_at timestamptz not null default now(),
+  decided_at timestamptz
+);
+
+create index action_approvals_tenant_status_idx on public.action_approvals(tenant_id, status, created_at desc);
+
+create table public.audit_events (
+  id bigint generated always as identity primary key,
+  tenant_id uuid not null references public.tenants(id) on delete cascade,
+  actor_user_id uuid references auth.users(id),
+  actor_type text not null default 'user' check (actor_type in ('user', 'agent', 'system')),
+  event_type text not null,
+  resource_type text,
+  resource_id text,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now()
+);
+
+create index audit_events_tenant_created_idx on public.audit_events(tenant_id, created_at desc);
+
+-- SECURITY DEFINER avoids recursive RLS evaluation on tenant_memberships.
+create or replace function public.is_active_tenant_member(target_tenant uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $$
+  select exists (
+    select 1
+    from public.tenant_memberships m
+    where m.tenant_id = target_tenant
+      and m.user_id = auth.uid()
+      and m.status = 'active'
+  );
+$$;
+
+revoke all on function public.is_active_tenant_member(uuid) from public;
+grant execute on function public.is_active_tenant_member(uuid) to authenticated;
+
+alter table public.user_profiles enable row level security;
+alter table public.tenants enable row level security;
+alter table public.tenant_memberships enable row level security;
+alter table public.agent_tasks enable row level security;
+alter table public.action_approvals enable row level security;
+alter table public.audit_events enable row level security;
+
+create policy "users read own profile" on public.user_profiles
+  for select to authenticated using (user_id = auth.uid());
+create policy "users insert own profile" on public.user_profiles
+  for insert to authenticated with check (user_id = auth.uid());
+create policy "users update own profile" on public.user_profiles
+  for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+create policy "members read tenant" on public.tenants
+  for select to authenticated using (public.is_active_tenant_member(id));
+create policy "authenticated create tenant" on public.tenants
+  for insert to authenticated with check (created_by = auth.uid());
+create policy "tenant admins update tenant" on public.tenants
+  for update to authenticated using (
+    exists (select 1 from public.tenant_memberships m
+      where m.tenant_id = id and m.user_id = auth.uid()
+      and m.role in ('owner', 'admin') and m.status = 'active')
+  ) with check (public.is_active_tenant_member(id));
+
+create policy "members read memberships" on public.tenant_memberships
+  for select to authenticated using (public.is_active_tenant_member(tenant_id));
+create policy "owners manage memberships" on public.tenant_memberships
+  for all to authenticated using (
+    exists (select 1 from public.tenant_memberships m
+      where m.tenant_id = tenant_id and m.user_id = auth.uid()
+      and m.role in ('owner', 'admin') and m.status = 'active')
+  ) with check (
+    exists (select 1 from public.tenant_memberships m
+      where m.tenant_id = tenant_id and m.user_id = auth.uid()
+      and m.role in ('owner', 'admin') and m.status = 'active')
+  );
+
+create policy "members read agent tasks" on public.agent_tasks
+  for select to authenticated using (public.is_active_tenant_member(tenant_id));
+create policy "members create own agent tasks" on public.agent_tasks
+  for insert to authenticated with check (
+    requested_by = auth.uid() and public.is_active_tenant_member(tenant_id)
+  );
+
+create policy "members read approvals" on public.action_approvals
+  for select to authenticated using (public.is_active_tenant_member(tenant_id));
+create policy "members request approvals" on public.action_approvals
+  for insert to authenticated with check (
+    requested_by = auth.uid() and public.is_active_tenant_member(tenant_id)
+  );
+create policy "members decide approvals" on public.action_approvals
+  for update to authenticated using (public.is_active_tenant_member(tenant_id))
+  with check (public.is_active_tenant_member(tenant_id));
+
+create policy "members read audit events" on public.audit_events
+  for select to authenticated using (public.is_active_tenant_member(tenant_id));
+create policy "members append audit events" on public.audit_events
+  for insert to authenticated with check (public.is_active_tenant_member(tenant_id));
+
+-- No UPDATE or DELETE policy is intentionally defined for audit_events.
