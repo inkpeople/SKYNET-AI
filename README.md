@@ -18,7 +18,9 @@ Both surfaces use the same API, identity, tenant boundaries and agent orchestrat
 
 ## Current status
 
-This is the initial scaffold. Agent roles are registered and documented; external integrations, autonomous actions, billing and production deployment are **not yet implemented**.
+The project is in an early foundation stage. The API now validates Supabase access tokens, exposes the agent registry, lists/creates tenant workspaces, and stores tenant-scoped agent tasks through PostgREST with RLS. Task execution workers, model orchestration, external integrations, billing and production deployment are **not yet implemented**.
+
+The SQL migration is committed but has **not** been applied to a live database. The API has not yet been deployed or verified against a configured Supabase project.
 
 ## Core principles
 
