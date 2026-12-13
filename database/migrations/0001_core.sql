@@ -119,6 +119,23 @@ as $$
   );
 $$;
 
+create or replace function public.is_tenant_owner(target_tenant uuid)
+returns boolean
+language sql
+stable
+security definer
+set search_path = public
+as $
+  select exists (
+    select 1
+    from public.tenant_memberships m
+    where m.tenant_id = target_tenant
+      and m.user_id = auth.uid()
+      and m.role = 'owner'
+      and m.status = 'active'
+  );
+$;
+
 create or replace function public.is_tenant_admin(target_tenant uuid)
 returns boolean
 language sql
@@ -139,9 +156,11 @@ $$;
 revoke all on function public.is_active_tenant_member(uuid) from public;
 revoke all on function public.is_tenant_creator(uuid) from public;
 revoke all on function public.is_tenant_admin(uuid) from public;
+revoke all on function public.is_tenant_owner(uuid) from public;
 grant execute on function public.is_active_tenant_member(uuid) to authenticated;
 grant execute on function public.is_tenant_creator(uuid) to authenticated;
 grant execute on function public.is_tenant_admin(uuid) to authenticated;
+grant execute on function public.is_tenant_owner(uuid) to authenticated;
 
 alter table public.user_profiles enable row level security;
 alter table public.tenants enable row level security;
@@ -174,8 +193,8 @@ create policy "tenant creator bootstraps owner membership" on public.tenant_memb
     and public.is_tenant_creator(tenant_id)
   );
 create policy "owners manage memberships" on public.tenant_memberships
-  for all to authenticated using (public.is_tenant_admin(tenant_id))
-  with check (public.is_tenant_admin(tenant_id));
+  for all to authenticated using (public.is_tenant_owner(tenant_id))
+  with check (public.is_tenant_owner(tenant_id));
 
 create policy "members read agent tasks" on public.agent_tasks
   for select to authenticated using (public.is_active_tenant_member(tenant_id));
@@ -190,9 +209,9 @@ create policy "members request approvals" on public.action_approvals
   for insert to authenticated with check (
     requested_by = auth.uid() and public.is_active_tenant_member(tenant_id)
   );
-create policy "members decide approvals" on public.action_approvals
-  for update to authenticated using (public.is_active_tenant_member(tenant_id))
-  with check (public.is_active_tenant_member(tenant_id));
+create policy "admins decide approvals" on public.action_approvals
+  for update to authenticated using (public.is_tenant_admin(tenant_id))
+  with check (public.is_tenant_admin(tenant_id));
 
 create policy "members read audit events" on public.audit_events
   for select to authenticated using (public.is_active_tenant_member(tenant_id));
