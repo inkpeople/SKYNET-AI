@@ -218,6 +218,21 @@ create policy "members read audit events" on public.audit_events
 create policy "members append audit events" on public.audit_events
   for insert to authenticated with check (public.is_active_tenant_member(tenant_id));
 
+
+-- Explicit privileges for PostgREST's authenticated role; RLS remains the row-level gate.
+grant usage on schema public to authenticated;
+grant usage on type public.tenant_member_role to authenticated;
+grant usage on type public.record_status to authenticated;
+grant usage on type public.agent_task_status to authenticated;
+grant usage on type public.approval_status to authenticated;
+
+grant select, insert, update on public.user_profiles to authenticated;
+grant select, insert, update on public.tenants to authenticated;
+grant select, insert, update, delete on public.tenant_memberships to authenticated;
+grant select, insert on public.agent_tasks to authenticated;
+grant select, insert, update on public.action_approvals to authenticated;
+grant select, insert on public.audit_events to authenticated;
+
 -- No UPDATE or DELETE policy is intentionally defined for audit_events.
 
 
