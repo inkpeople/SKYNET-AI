@@ -63,3 +63,23 @@ All external actions should use idempotency keys where supported, bounded retrie
 ## Security
 
 See [Security](security.md). Secrets must be stored in a server-side secret manager/environment, never in source control or browser storage.
+
+
+## Implemented API foundation (0.2)
+
+The FastAPI scaffold now includes these Supabase-backed routes:
+
+- `GET /v1/auth/me` — validates the caller's Supabase access token against Supabase Auth.
+- `GET /v1/agents/registry` — returns the versioned role catalogue to an authenticated user.
+- `GET /v1/tenants` — lists only organizations visible under the caller's database RLS policies.
+- `POST /v1/tenants` — calls the transactional `create_tenant` database function; the creator becomes the first owner.
+- `POST /v1/tasks` — validates the requested department/agent against the registry and inserts a tenant-scoped queued task.
+
+The API forwards the user's access token to Supabase PostgREST. It does not use a service-role key, so row-level security remains active. A task is only queued in the database; no worker or model execution is connected yet.
+
+Required backend environment:
+- `SUPABASE_URL`
+- `SUPABASE_ANON_KEY` (public anon/publishable key; never service_role)
+- `CORS_ORIGINS` (comma-separated exact origins)
+
+Apply the SQL migration to a dedicated SKYNET AI Supabase project before enabling these routes. The migration has not been applied or exercised against a live database yet.
