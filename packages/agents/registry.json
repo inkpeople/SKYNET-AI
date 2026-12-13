@@ -1,0 +1,28 @@
+{
+  "version": "0.1.0",
+  "status": "catalogue_only",
+  "director": {
+    "id": "skynet-director",
+    "name": "SKYNET Director",
+    "status": "planned",
+    "description": "Coordinates user requests, delegates bounded tasks and enforces approval policies."
+  },
+  "departments": [
+    {"id":"social-media","name":"Social Media","agents":["vk-manager","instagram-manager","threads-manager","telegram-manager"],"status":"planned"},
+    {"id":"creative-studio","name":"Creative Studio","agents":["copywriter","image-creator","video-creator","content-planner","brand-strategist"],"status":"planned"},
+    {"id":"ads-growth","name":"Ads & Growth","agents":["competitor-researcher","audience-analyst","campaign-planner","ads-operator","budget-optimizer","performance-analyst"],"status":"planned"},
+    {"id":"sales-communications","name":"Sales & Customer Communication","agents":["sales-director","client-consultant","lead-manager","booking-manager","follow-up-agent","customer-care"],"status":"planned"},
+    {"id":"personal-secretary","name":"Personal Secretary","agents":["calendar-assistant","booking-assistant","travel-assistant","errands-reminders","email-message-assistant"],"status":"planned"},
+    {"id":"shopping-orders","name":"Shopping & Orders","agents":["product-finder","price-analyst","review-analyst","shopping-advisor","order-manager","delivery-tracker"],"status":"planned"},
+    {"id":"business-analytics","name":"Business Analytics","agents":["revenue-expense-analyst","kpi-analyst","reporting-agent","forecasting-agent"],"status":"planned"},
+    {"id":"schedule-bookings","name":"Schedule & Bookings","agents":["calendar-manager","appointment-coordinator","conflict-resolver","reminder-agent"],"status":"planned"},
+    {"id":"agent-management","name":"Agent Management","agents":["task-router","permission-manager","agent-monitor","audit-usage-budget-monitor"],"status":"planned"}
+  ],
+  "policy_defaults": {
+    "require_approval_for_external_messages": true,
+    "require_approval_for_publishing": true,
+    "require_approval_for_spending": true,
+    "require_approval_for_paid_bookings": true,
+    "require_approval_for_account_changes": true
+  }
+}
