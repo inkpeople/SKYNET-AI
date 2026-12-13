@@ -62,6 +62,8 @@ Summary:
 - 28 active functions inspected.
 - 19 still reference `SUPABASE_SERVICE_ROLE_KEY`.
 - 1 still references `SUPABASE_ANON_KEY` (`music-team-chat`).
+- 8 of the 19 service-role functions have an additional fallback to a custom singular `SUPABASE_SECRET_KEY` variable. This is not the platform-provided `SUPABASE_SECRET_KEYS` JSON dictionary; its presence/value must be verified in the function secrets configuration. The other service-role functions have no equivalent new-key fallback in the inspected source.
+- `smm-agent` also accepts an incoming `apikey` header as a candidate service key; this needs a dedicated caller/authentication review and must not be assumed to be safe modern-key support.
 - 6 have platform `verify_jwt=true`; these require caller-by-caller auth review before changing the setting.
 - Many functions have `verify_jwt=false`; this is not automatically a vulnerability, but their own request authentication and authorization must be checked.
 
