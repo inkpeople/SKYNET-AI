@@ -81,3 +81,12 @@ Summary:
 ## Production changes deliberately not made
 
 No Edge Function was redeployed, no secret was rotated, no legacy key was disabled, and no cron/webhook/client configuration was changed. Those are live changes to Tattoo Manager and Music Team and must follow per-function tests; a blind mass replacement could break both products or accidentally widen access by bypassing RLS.
+
+## Database-side callers and Vault metadata
+
+A read-only SQL inventory also found:
+- 4 active `pg_cron` jobs. Three call Edge Functions every minute: `smm-agent`, `inkos-session-reminders`, and `fittrack-push`. The fourth runs daily at 02:15 and does not directly reference API key variables or literal legacy/new key prefixes.
+- The cron command text contains no direct legacy key environment-variable names, no JWT-looking key literal, and no literal `sb_secret_`/`sb_publishable_` prefix.
+- Database triggers inspected do not directly reference legacy or modern API key names.
+- Vault contains entries named `ramzes_project_url`, `ramzes_publishable_key`, and `ramzes_secret_key`. The `ramzes_secret_key` value has the `sb_secret_...` format. Values were not printed. The `ramzes_publishable_key` entry did not match the modern `sb_publishable_...` prefix in this metadata check and needs a separate safe format/ownership check before use.
+- Because the cron jobs call functions that still reference legacy service-role variables, their schedules are indirect dependencies and must be retested after each function migration.
