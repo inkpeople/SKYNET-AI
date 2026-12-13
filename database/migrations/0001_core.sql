@@ -89,15 +89,20 @@ create table public.audit_events (
 
 create index audit_events_tenant_created_idx on public.audit_events(tenant_id, created_at desc);
 
--- SECURITY DEFINER avoids recursive RLS evaluation on tenant_memberships.
-create or replace function public.is_active_tenant_member(target_tenant uuid)
+-- Keep narrowly scoped SECURITY DEFINER helpers outside exposed public schema.
+-- Their fixed empty search_path and fully qualified references prevent search_path injection.
+create schema if not exists app_private;
+revoke all on schema app_private from public, anon, authenticated;
+grant usage on schema app_private to authenticated;
+
+create or replace function app_private.is_active_tenant_member(target_tenant uuid)
 returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
-  select exists (
+  select auth.uid() is not null and exists (
     select 1
     from public.tenant_memberships m
     where m.tenant_id = target_tenant
@@ -106,27 +111,27 @@ as $$
   );
 $$;
 
-create or replace function public.is_tenant_creator(target_tenant uuid)
+create or replace function app_private.is_tenant_creator(target_tenant uuid)
 returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
-  select exists (
+  select auth.uid() is not null and exists (
     select 1 from public.tenants t
     where t.id = target_tenant and t.created_by = auth.uid()
   );
 $$;
 
-create or replace function public.is_tenant_owner(target_tenant uuid)
+create or replace function app_private.is_tenant_owner(target_tenant uuid)
 returns boolean
 language sql
 stable
 security definer
-set search_path = public
-as $
-  select exists (
+set search_path = ''
+as $$
+  select auth.uid() is not null and exists (
     select 1
     from public.tenant_memberships m
     where m.tenant_id = target_tenant
@@ -134,16 +139,16 @@ as $
       and m.role = 'owner'
       and m.status = 'active'
   );
-$;
+$$;
 
-create or replace function public.is_tenant_admin(target_tenant uuid)
+create or replace function app_private.is_tenant_admin(target_tenant uuid)
 returns boolean
 language sql
 stable
 security definer
-set search_path = public
+set search_path = ''
 as $$
-  select exists (
+  select auth.uid() is not null and exists (
     select 1
     from public.tenant_memberships m
     where m.tenant_id = target_tenant
@@ -153,14 +158,14 @@ as $$
   );
 $$;
 
-revoke all on function public.is_active_tenant_member(uuid) from public;
-revoke all on function public.is_tenant_creator(uuid) from public;
-revoke all on function public.is_tenant_admin(uuid) from public;
-revoke all on function public.is_tenant_owner(uuid) from public;
-grant execute on function public.is_active_tenant_member(uuid) to authenticated;
-grant execute on function public.is_tenant_creator(uuid) to authenticated;
-grant execute on function public.is_tenant_admin(uuid) to authenticated;
-grant execute on function public.is_tenant_owner(uuid) to authenticated;
+revoke all on function app_private.is_active_tenant_member(uuid) from public, anon;
+revoke all on function app_private.is_tenant_creator(uuid) from public, anon;
+revoke all on function app_private.is_tenant_owner(uuid) from public, anon;
+revoke all on function app_private.is_tenant_admin(uuid) from public, anon;
+grant execute on function app_private.is_active_tenant_member(uuid) to authenticated;
+grant execute on function app_private.is_tenant_creator(uuid) to authenticated;
+grant execute on function app_private.is_tenant_owner(uuid) to authenticated;
+grant execute on function app_private.is_tenant_admin(uuid) to authenticated;
 
 alter table public.user_profiles enable row level security;
 alter table public.tenants enable row level security;
@@ -177,46 +182,46 @@ create policy "users update own profile" on public.user_profiles
   for update to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
 
 create policy "members read tenant" on public.tenants
-  for select to authenticated using (public.is_active_tenant_member(id));
+  for select to authenticated using (app_private.is_active_tenant_member(id));
 create policy "authenticated create tenant" on public.tenants
   for insert to authenticated with check (created_by = auth.uid());
 create policy "tenant admins update tenant" on public.tenants
-  for update to authenticated using (public.is_tenant_admin(id))
-  with check (public.is_active_tenant_member(id));
+  for update to authenticated using (app_private.is_tenant_admin(id))
+  with check (app_private.is_active_tenant_member(id));
 
 create policy "members read memberships" on public.tenant_memberships
-  for select to authenticated using (public.is_active_tenant_member(tenant_id));
+  for select to authenticated using (app_private.is_active_tenant_member(tenant_id));
 create policy "tenant creator bootstraps owner membership" on public.tenant_memberships
   for insert to authenticated with check (
     user_id = auth.uid()
     and role = 'owner'
-    and public.is_tenant_creator(tenant_id)
+    and app_private.is_tenant_creator(tenant_id)
   );
 create policy "owners manage memberships" on public.tenant_memberships
-  for all to authenticated using (public.is_tenant_owner(tenant_id))
-  with check (public.is_tenant_owner(tenant_id));
+  for all to authenticated using (app_private.is_tenant_owner(tenant_id))
+  with check (app_private.is_tenant_owner(tenant_id));
 
 create policy "members read agent tasks" on public.agent_tasks
-  for select to authenticated using (public.is_active_tenant_member(tenant_id));
+  for select to authenticated using (app_private.is_active_tenant_member(tenant_id));
 create policy "members create own agent tasks" on public.agent_tasks
   for insert to authenticated with check (
-    requested_by = auth.uid() and public.is_active_tenant_member(tenant_id)
+    requested_by = auth.uid() and app_private.is_active_tenant_member(tenant_id)
   );
 
 create policy "members read approvals" on public.action_approvals
-  for select to authenticated using (public.is_active_tenant_member(tenant_id));
+  for select to authenticated using (app_private.is_active_tenant_member(tenant_id));
 create policy "members request approvals" on public.action_approvals
   for insert to authenticated with check (
-    requested_by = auth.uid() and public.is_active_tenant_member(tenant_id)
+    requested_by = auth.uid() and app_private.is_active_tenant_member(tenant_id)
   );
 create policy "admins decide approvals" on public.action_approvals
-  for update to authenticated using (public.is_tenant_admin(tenant_id))
-  with check (public.is_tenant_admin(tenant_id));
+  for update to authenticated using (app_private.is_tenant_admin(tenant_id))
+  with check (app_private.is_tenant_admin(tenant_id));
 
 create policy "members read audit events" on public.audit_events
-  for select to authenticated using (public.is_active_tenant_member(tenant_id));
+  for select to authenticated using (app_private.is_active_tenant_member(tenant_id));
 create policy "members append audit events" on public.audit_events
-  for insert to authenticated with check (public.is_active_tenant_member(tenant_id));
+  for insert to authenticated with check (app_private.is_active_tenant_member(tenant_id));
 
 
 -- Explicit privileges for PostgREST's authenticated role; RLS remains the row-level gate.
