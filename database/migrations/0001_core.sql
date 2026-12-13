@@ -200,3 +200,38 @@ create policy "members append audit events" on public.audit_events
   for insert to authenticated with check (public.is_active_tenant_member(tenant_id));
 
 -- No UPDATE or DELETE policy is intentionally defined for audit_events.
+
+
+-- Atomic tenant bootstrap: the authenticated caller becomes the first owner.
+create or replace function public.create_tenant(tenant_name text)
+returns table (id uuid, name text, status public.record_status, created_at timestamptz)
+language plpgsql
+security invoker
+set search_path = public
+as $$
+declare
+  new_tenant_id uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'authentication_required' using errcode = '28000';
+  end if;
+  if tenant_name is null or length(trim(tenant_name)) < 1 or length(trim(tenant_name)) > 120 then
+    raise exception 'invalid_tenant_name' using errcode = '22023';
+  end if;
+
+  insert into public.tenants (name, created_by)
+  values (trim(tenant_name), auth.uid())
+  returning tenants.id into new_tenant_id;
+
+  insert into public.tenant_memberships (tenant_id, user_id, role)
+  values (new_tenant_id, auth.uid(), 'owner');
+
+  return query
+    select t.id, t.name, t.status, t.created_at
+    from public.tenants t
+    where t.id = new_tenant_id;
+end;
+$$;
+
+revoke all on function public.create_tenant(text) from public;
+grant execute on function public.create_tenant(text) to authenticated;
